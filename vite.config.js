@@ -8,6 +8,24 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: {
+        // 9900 個音檔唔預 cache，用 runtime cache：聽過先存本機，之後離線都播得
+        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,json}'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/audio\/\d{5}\.mp3$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'jyut-audio-v1',
+              expiration: {
+                maxEntries: 3000,
+                maxAgeSeconds: 60 * 60 * 24 * 365
+              },
+              cacheableResponse: { statuses: [0, 200] }
+            }
+          }
+        ]
+      },
       manifest: {
         name: '粵讀 — JyutRead',
         short_name: '粵讀',

@@ -6,6 +6,18 @@ import corpusData from './data/corpus.json'
 
 const TTS_API_URL = import.meta.env.VITE_TTS_API_URL || ''
 
+// 離線音檔：每個常用字一個 mp3（zh-HK-HiuGaaiNeural 預先生成，約 3.6KB/字）
+const RANK_OF = new Map(jyutDict.map((d) => [d.char, d.rank]))
+const AUDIO_BASE = `${import.meta.env.BASE_URL}audio/`
+// 只有單字才查離線音檔；語料句子仍走雲端 TTS
+const offlineAudioFor = (text) => {
+  if (!text) return null
+  const chars = Array.from(text)
+  if (chars.length !== 1) return null
+  const rank = RANK_OF.get(chars[0])
+  return rank ? `${AUDIO_BASE}${String(rank).padStart(5, '0')}.mp3` : null
+}
+
 const TABS = [
   { id: 'study', label: '學習', icon: '📖' },
   { id: 'review', label: '複習', icon: '🔄' },
@@ -211,6 +223,23 @@ export default function App() {
 
   // Speak text using server-side Cantonese TTS when configured, with browser TTS as fallback.
   const speak = useCallback(async (text) => {
+    if (!text) return
+
+    // 0) 離線音檔優先：單字全部預生成好，唔使網絡、唔使雲端、唔受手機 TTS 影響
+    const offlineUrl = offlineAudioFor(text)
+    if (offlineUrl) {
+      try {
+        audioRef.current?.pause()
+        const audio = new Audio(offlineUrl)
+        audioRef.current = audio
+        await audio.play()
+        setTtsState(prev => ({ ...prev, error: '' }))
+        return
+      } catch (err) {
+        console.warn('離線音檔播放失敗，改用雲端/瀏覽器語音', err)
+      }
+    }
+
     if (TTS_API_URL) {
       try {
         const response = await fetch(TTS_API_URL, {
@@ -286,6 +315,13 @@ export default function App() {
   }, [])
 
 
+
+  // 預載下一張卡嘅離線音檔，撳落去即響
+  useEffect(() => {
+    const url = offlineAudioFor(currentCard?.char)
+    if (!url) return
+    fetch(url, { cache: 'force-cache' }).catch(() => {})
+  }, [currentCard])
 
   // Change level
   const changeLevel = async (lvl) => {
@@ -678,12 +714,19 @@ export default function App() {
             <div className="setting-group">
               <h3>發音</h3>
               <div className="setting-row">
+                <label>離線粵語音檔</label>
+                <span className="value">已內置 {RANK_OF.size} 字</span>
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '8px', lineHeight: 1.6 }}>
+                單字用 zh-HK-HiuGaaiNeural 預先生成，離線、無網都聽得到，唔受手機 TTS 影響。
+              </div>
+              <div className="setting-row" style={{ marginTop: '8px' }}>
                 <label>粵語雲端發音</label>
                 <span className="value">{ttsState.api ? '已配置' : '未配置'}</span>
               </div>
               {!ttsState.api && (
-                <div style={{ fontSize: '12px', color: 'var(--warning)', marginTop: '8px', lineHeight: 1.6 }}>
-                  此裝置如沒有粵語語音，可能會讀成普通話。配置 Vercel TTS API 後可固定使用粵語。
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)', marginTop: '8px', lineHeight: 1.6 }}>
+                  語料句子（多字）冇離線音檔時，會用瀏覽器粵語語音；配置 Vercel TTS API 可固定用粵語。
                 </div>
               )}
               {ttsState.error && (
